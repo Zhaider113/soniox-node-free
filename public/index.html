@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Soniox Live Translator</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: linear-gradient(135deg, #1d2671, #c33764);
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+
+    .card {
+      background: rgba(0, 0, 0, 0.45);
+      padding: 30px;
+      border-radius: 16px;
+      width: 50%;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+
+    h2 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .col {
+      flex: 1;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 6px;
+      opacity: 0.9;
+    }
+
+    select, button {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 15px;
+    }
+
+    select {
+      background: #fff;
+      color: #000;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    .btn-row {
+      margin-top: 16px;
+      display: flex;
+      gap: 12px;
+    }
+
+    .start {
+      background: #00e676;
+      color: #000;
+    }
+
+    .stop {
+      background: #ff5252;
+      color: #fff;
+    }
+
+    pre {
+      background: #111;
+      margin-top: 20px;
+      padding: 15px;
+      border-radius: 12px;
+      min-height: 120px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 15px;
+      white-space: pre-wrap;
+    }
+
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      margin-top: 12px;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="card">
+  <h2>🎙 Soniox Live Translator</h2>
+
+  <!-- LANGUAGE SELECT ROW -->
+  <div class="row">
+    <div class="col">
+      <label for="inputLang">Input Language</label>
+      <select id="inputLang">
+        <option value="en">English</option>
+        <option value="ru">Russian</option>
+        <option value="ur">Urdu</option>
+        <option value="ar">Arabic</option>
+        <option value="hi">Hindi</option>
+      </select>
+    </div>
+
+    <div class="col">
+      <label for="outputLang">Output Language</label>
+      <select id="outputLang">
+        <option value="en">English</option>
+        <option value="ru">Russian</option>
+        <option value="ur">Urdu</option>
+        <option value="ar">Arabic</option>
+        <option value="hi">Hindi</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- BUTTON ROW -->
+  <div class="btn-row">
+    <button class="start" id="start">▶ Start</button>
+    <button class="stop" id="stop">⏹ Stop</button>
+  </div>
+
+  <pre id="output">Waiting for speech...</pre>
+
+  <div class="footer">Text clears automatically after 2 minutes</div>
+</div>
+<!-- const SONIOX_API_KEY = '5703f4d8757cdc9d9a2492a41d447e2d5dbe5f7e656f5ad04e240fac42ad44dc'; -->
+<script type="module">
+  import { SonioxClient } from 'https://unpkg.com/@soniox/speech-to-text-web?module';
+
+  const SONIOX_API_KEY = '5703f4d8757cdc9d9a2492a41d447e2d5dbe5f7e656f5ad04e240fac42ad44dc';
+
+  let client;
+  let lastText = '';
+  let clearTimer = null;
+  let lastSpeechTime = 0;
+
+  function startClearWatcher() {
+    if (clearTimer) return;
+
+    clearTimer = setInterval(() => {
+      const now = Date.now();
+      if (now - lastSpeechTime > 500000) { // 3 minutes
+        document.getElementById('output').textContent = 'Waiting for speech...';
+        lastText = '';
+        clearInterval(clearTimer);
+        clearTimer = null;
+      }
+    }, 50000); // check every 5 sec
+  }
+
+  async function translate(text, targetLang) {
+    const res = await fetch('/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, targetLang })
+    });
+    const data = await res.json();
+    return data.translated;
+  }
+
+  document.getElementById('start').onclick = () => {
+    const inputLang = document.getElementById('inputLang').value;
+    const outputLang = document.getElementById('outputLang').value;
+
+    document.getElementById('output').textContent = 'Listening...';
+    lastText = '';
+
+    client = new SonioxClient({ apiKey: SONIOX_API_KEY });
+
+    client.start({
+      model: 'stt-rt-v3',
+      languageHints: [inputLang],
+      enablePartialResults: true,
+
+      onPartialResult(result) {
+        const text = result.tokens.map(t => t.text).join('');
+        if (!text || text === lastText) return;
+
+        lastText = text;
+        lastSpeechTime = Date.now();
+        startClearWatcher();
+
+        translate(text, outputLang).then(translated => {
+          document.getElementById('output').textContent = translated;
+        });
+      },
+
+      onFinalResult(result) {
+        const text = result.tokens.map(t => t.text).join('');
+        lastSpeechTime = Date.now();
+        document.getElementById('output').textContent = text;
+      },
+
+      onError(status, message) {
+        alert(`Soniox error: ${message}`);
+      }
+    });
+  };
+
+  document.getElementById('stop').onclick = () => {
+    if (client) client.stop();
+    document.getElementById('output').textContent = 'Stopped';
+  };
+</script>
+
+</body>
+</html>
